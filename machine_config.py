@@ -35,8 +35,8 @@ _DEFAULTS = {
         "lower_limit_mm": -1.0
     },
     "crosshead": {
-        "max_speed_mm_per_sec": 50.0,
-        "default_return_speed_mm_per_sec": 5.0
+        "max_speed_mm_per_sec": 4.0,
+        "default_return_speed_mm_per_sec": 4.0
     },
 }
 

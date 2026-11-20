@@ -84,6 +84,9 @@ Source: "LICENSES\*"; DestDir: "{app}\LICENSES"; Flags: ignoreversion recursesub
 ; 3. ST-Link USB Driver Package (extracted to temp dir for installation)
 Source: "drivers\stsw-link009\*"; DestDir: "{tmp}\stsw-link009"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+; 4. Execution Engine Scripts
+Source: "execution\*"; DestDir: "{app}\execution"; Flags: ignoreversion recursesubdirs createallsubdirs
+
 [Icons]
 ; Start Menu Shortcut
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; IconIndex: 0; Comment: "{#MyAppName} Electromechanical Test Control"

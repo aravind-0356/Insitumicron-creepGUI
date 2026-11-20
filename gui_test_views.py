@@ -289,8 +289,8 @@ class UniaxialMotorControlPanel(QWidget):
 
         row_vel = QHBoxLayout()
         lbl_vel = QLabel("Speed (mm/sec):")
-        self.vel = QLineEdit("0")
-        self.vel.setPlaceholderText("Speed in mm/sec")
+        self.vel = QLineEdit("4.0")
+        self.vel.setPlaceholderText("Speed in mm/sec (max ±4.0)")
         self.vel.setValidator(QDoubleValidator())
 
         row_vel.addWidget(lbl_vel)
@@ -391,8 +391,8 @@ class UniaxialMotorControlPanel(QWidget):
         lbl_speed = QLabel("Speed (mm/s):")
         lbl_speed.setStyleSheet("font-weight: bold; color: #2c3e50;")
         speed_row.addWidget(lbl_speed)
-        self.travel_speed = QLineEdit("2.0")
-        self.travel_speed.setPlaceholderText("mm/s")
+        self.travel_speed = QLineEdit("4.0")
+        self.travel_speed.setPlaceholderText("mm/s (max 4.0)")
         self.travel_speed.setValidator(QDoubleValidator())
         speed_row.addWidget(self.travel_speed)
         travel_lay.addLayout(speed_row)

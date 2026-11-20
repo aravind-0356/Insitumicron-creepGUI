@@ -15,16 +15,20 @@ tz_datas, tz_binaries, tz_hiddenimports = collect_all('tzlocal') # nidaqmx timez
 pkg_datas, pkg_binaries, pkg_hiddenimports = collect_all('packaging') # nidaqmx requirement tracking - Verified
 ps_datas, ps_binaries, ps_hiddenimports = collect_all('PySpin') # FLIR camera library - Verified
 cv_datas, cv_binaries, cv_hiddenimports = collect_all('cv2')    # OpenCV image saving - Verified
+sp_datas, sp_binaries, sp_hiddenimports = collect_all('scipy')  # Scientific computing for analysis engines
+rl_datas, rl_binaries, rl_hiddenimports = collect_all('reportlab') # PDF report generation
+pil_datas, pil_binaries, pil_hiddenimports = collect_all('PIL')  # Image processing for PDF reports
 
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=ni_binaries + ox_binaries + dep_binaries + pkg_binaries + tz_binaries + nt_binaries + ht_binaries + cl_binaries + te_binaries + ps_binaries + cv_binaries,
+    binaries=ni_binaries + ox_binaries + dep_binaries + pkg_binaries + tz_binaries + nt_binaries + ht_binaries + cl_binaries + te_binaries + ps_binaries + cv_binaries + sp_binaries + rl_binaries + pil_binaries,
     datas=[
         ('LICENSES', 'LICENSES'),
         ('app_icon.ico', '.'),
         ('InsituMicronlogo.jpg', '.'),
-    ] + ni_datas + ox_datas + dep_datas + pkg_datas + tz_datas + nt_datas + ht_datas + cl_datas + te_datas + ps_datas + dc_datas + rq_datas + cv_datas + copy_metadata('nidaqmx') + copy_metadata('nitypes') + copy_metadata('python-decouple'),
+        ('execution', 'execution'),
+    ] + ni_datas + ox_datas + dep_datas + pkg_datas + tz_datas + nt_datas + ht_datas + cl_datas + te_datas + ps_datas + dc_datas + rq_datas + cv_datas + sp_datas + rl_datas + pil_datas + copy_metadata('nidaqmx') + copy_metadata('nitypes') + copy_metadata('python-decouple'),
     hiddenimports=[
         # pyqtgraph
         'pyqtgraph',
@@ -35,16 +39,19 @@ a = Analysis(
         # NumPy internals
         'numpy.core._methods',
         'numpy.lib.format',
-    ] + ni_hiddenimports + ox_hiddenimports + dep_hiddenimports + pkg_hiddenimports + tz_hiddenimports + nt_hiddenimports + ht_hiddenimports + cl_hiddenimports + te_hiddenimports + ps_hiddenimports + dc_hiddenimports + rq_hiddenimports + cv_hiddenimports,
+        # Analysis engines & Execution package
+        'execution',
+        'execution.creep_analysis',
+        'execution.material_analysis',
+        'execution.pdf_reporter',
+    ] + ni_hiddenimports + ox_hiddenimports + dep_hiddenimports + pkg_hiddenimports + tz_hiddenimports + nt_hiddenimports + ht_hiddenimports + cl_hiddenimports + te_hiddenimports + ps_hiddenimports + dc_hiddenimports + rq_hiddenimports + cv_hiddenimports + sp_hiddenimports + rl_hiddenimports + pil_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
         'tkinter',
         'matplotlib',
-        'scipy',
         'pandas',
-        'PIL',
         'pytest',
     ],
     noarchive=False,

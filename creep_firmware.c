@@ -156,6 +156,7 @@ static void     Check_Kill_Switch(void);
 static void     Process_Encoder(void);
 static void     Process_LVDT(void);
 static void     Process_LoadCell(void);
+static void     I2C2_Recover_Bus(void);
 static uint16_t modbus_crc(uint8_t *data, uint16_t length);
 static void     append_crc(uint8_t *frame, uint16_t len);
 static void     modbus_send_motor(uint8_t *frame, uint16_t len);
@@ -422,35 +423,118 @@ static void Process_LVDT(void)
 }
 
 /* ============================================================
- * LOAD CELL — I2C1 IT, ~10 Hz
+ * I2C2 BUS RECOVERY & RESET
+ * If the bus hangs or a slave holds SDA low, this pulses SCL 9 times
+ * in GPIO mode to release the slave, generates a STOP, resets the
+ * I2C2 peripheral via RCC, and reinitializes I2C2.
+ * ============================================================ */
+static void I2C2_Recover_Bus(void)
+{
+    /* 1. De-initialize I2C2 peripheral */
+    HAL_I2C_DeInit(&hi2c2);
+
+    /* 2. Configure PB10 (SCL) and PB3 (SDA) as Open Drain GPIO with Pull-Up */
+    GPIO_InitTypeDef GPIO_InitStruct = {0};
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+
+    GPIO_InitStruct.Pin   = GPIO_PIN_10 | GPIO_PIN_3;
+    GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_OD;
+    GPIO_InitStruct.Pull  = GPIO_PULLUP;
+    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+    /* Start both lines HIGH */
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_3, GPIO_PIN_SET);
+    for (volatile int d = 0; d < 200; d++) __NOP();
+
+    /* 3. Pulse SCL up to 9 times to allow any hung slave to release SDA */
+    for (int i = 0; i < 9; i++) {
+        if (HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_3) == GPIO_PIN_SET) {
+            break; /* Slave released SDA */
+        }
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_RESET);
+        for (volatile int d = 0; d < 200; d++) __NOP();
+        HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_SET);
+        for (volatile int d = 0; d < 200; d++) __NOP();
+    }
+
+    /* 4. Generate STOP condition: SDA goes low while SCL is high, then SDA goes high */
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_3, GPIO_PIN_RESET);
+    for (volatile int d = 0; d < 200; d++) __NOP();
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_10, GPIO_PIN_SET);
+    for (volatile int d = 0; d < 200; d++) __NOP();
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_3, GPIO_PIN_SET);
+    for (volatile int d = 0; d < 200; d++) __NOP();
+
+    /* 5. Force reset I2C2 peripheral via RCC to clear internal BUSY/ERR flags */
+    __HAL_RCC_I2C2_FORCE_RESET();
+    for (volatile int d = 0; d < 500; d++) __NOP();
+    __HAL_RCC_I2C2_RELEASE_RESET();
+
+    /* 6. Re-initialize I2C2 peripheral */
+    MX_I2C2_Init();
+
+    /* 7. Reset state machine */
+    lc_state = LC_IDLE;
+    lc_poll_tick = HAL_GetTick();
+}
+
+/* ============================================================
+ * LOAD CELL — I2C2 IT, ~10 Hz
  * Protocol: send cmd 0x01 → wait 30 ms → read 4 bytes → LE float (kg)
+ * Includes timeout guard and auto-bus recovery.
  * ============================================================ */
 static void Process_LoadCell(void)
 {
     uint32_t now = HAL_GetTick();
 
+    /* Delay initial poll by 500ms at cold boot to let 5V SMPS and conditioner stabilize */
+    if (now < 500) {
+        return;
+    }
+
+    /* --- TIMEOUT RECOVERY ---
+     * If stuck in LC_TX_BUSY or LC_RX_BUSY for > 150 ms, the bus or slave hung.
+     * Force bus recovery and reset state. */
+    if ((lc_state == LC_TX_BUSY || lc_state == LC_RX_BUSY) && (now - lc_proc_start > 150)) {
+        HAL_UART_Transmit(&huart2, (uint8_t *)"ERR:I2C:TIMEOUT\r\n", 17, 10);
+        I2C2_Recover_Bus();
+        return;
+    }
+
     switch (lc_state) {
         case LC_IDLE:
             if (now - lc_poll_tick >= LC_POLL_MS) {
-                lc_poll_tick = now;
-                if (HAL_I2C_Master_Transmit_IT(&hi2c2, (uint16_t)(LC_SLAVE_ADDR << 1), &lc_cmd_byte, 1) == HAL_OK) {
+                lc_poll_tick  = now;
+                lc_proc_start = now; /* Mark start timestamp for timeout guard */
+                HAL_StatusTypeDef status = HAL_I2C_Master_Transmit_IT(&hi2c2, (uint16_t)(LC_SLAVE_ADDR << 1), &lc_cmd_byte, 1);
+                if (status == HAL_OK) {
                     lc_state = LC_TX_BUSY;
+                } else {
+                    /* Peripheral busy/error on idle poll: force bus reset */
+                    HAL_UART_Transmit(&huart2, (uint8_t *)"ERR:I2C:TX_FAIL\r\n", 17, 10);
+                    I2C2_Recover_Bus();
                 }
-                // If != HAL_OK, remain in LC_IDLE and try again next tick
             }
             break;
+
         case LC_WAIT_SENSOR:
             if (now - lc_proc_start >= LC_PROC_WAIT_MS) {
-                if (HAL_I2C_Master_Receive_IT(&hi2c2, (uint16_t)(LC_SLAVE_ADDR << 1), lc_rx_buf, 4) == HAL_OK) {
+                lc_proc_start = now; /* Refresh timestamp for RX phase */
+                HAL_StatusTypeDef status = HAL_I2C_Master_Receive_IT(&hi2c2, (uint16_t)(LC_SLAVE_ADDR << 1), lc_rx_buf, 4);
+                if (status == HAL_OK) {
                     lc_state = LC_RX_BUSY;
                 } else {
-                    lc_state = LC_IDLE; // Reset on immediate error
+                    HAL_UART_Transmit(&huart2, (uint8_t *)"ERR:I2C:RX_FAIL\r\n", 17, 10);
+                    I2C2_Recover_Bus();
                 }
             }
             break;
+
         case LC_TX_BUSY:
         case LC_RX_BUSY:
-            break; /* Transitions handled in HAL callbacks */
+            break; /* Transitions handled in HAL callbacks or timeout guard above */
     }
 }
 
@@ -544,18 +628,27 @@ void HAL_I2C_MasterRxCpltCallback(I2C_HandleTypeDef *hi2c)
         union { uint8_t b[4]; float f; } u;
         u.b[0] = lc_rx_buf[0]; u.b[1] = lc_rx_buf[1];
         u.b[2] = lc_rx_buf[2]; u.b[3] = lc_rx_buf[3];
-        g_load_kg    = u.f;
+
+        /* Guard against NaN or Inf returned by sensor */
+        if (isnan(u.f) || isinf(u.f)) {
+            HAL_UART_Transmit(&huart2, (uint8_t *)"ERR:I2C:INVALID_FLOAT\r\n", 23, 10);
+            I2C2_Recover_Bus();
+            return;
+        }
+
+        g_load_kg      = u.f;
         g_load_updated = true;
         lc_state       = LC_IDLE;
     }
 }
 
-/* I2C2 Error - recover state machine on NACK or bus error */
+/* I2C2 Error - recover state machine and hardware on NACK or bus error */
 void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c)
 {
     if (hi2c->Instance == I2C2) {
-        /* Reset state machine to try again next poll cycle */
-        lc_state = LC_IDLE;
+        HAL_UART_Transmit(&huart2, (uint8_t *)"ERR:I2C:BUS_ERROR\r\n", 19, 10);
+        /* Force hardware peripheral recovery and bus reset */
+        I2C2_Recover_Bus();
     }
 }
 

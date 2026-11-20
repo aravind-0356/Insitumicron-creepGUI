@@ -229,3 +229,45 @@ def test_dashboard_panel_graph_toggle(qapp):
     panel.bl_graph_toggle.setEnabled(True)
     assert panel.bl_graph_toggle.isEnabled() is True
 
+
+def test_actuation_speed_limits_and_defaults(qapp):
+    from unittest.mock import MagicMock, patch
+    from machine_config import MCfg
+    from gui_test_views import UniaxialMotorControlPanel
+
+    # 1. Config limits
+    assert MCfg.max_crosshead_speed_mm_per_sec() == 4.0
+    assert MCfg.default_return_speed_mm_per_sec() == 4.0
+
+    # 2. Panel defaults
+    mock_serial = MagicMock()
+    mock_serial.is_connected.return_value = True
+    panel = UniaxialMotorControlPanel(mock_serial)
+
+    assert panel.vel.text() == "4.0"
+    assert panel.travel_speed.text() == "4.0"
+
+    # 3. Manual actuation speed limit check (> 4.0 mm/s rejected)
+    with patch("PySide6.QtWidgets.QMessageBox.warning") as mock_warn:
+        panel.vel.setText("4.5")
+        panel.send_start()
+        mock_warn.assert_called_once()
+        mock_serial.send_cmd.assert_not_called()
+
+    # Valid manual speed (4.0 mm/s = 120 RPM)
+    panel.vel.setText("4.0")
+    panel.send_start()
+    mock_serial.send_cmd.assert_any_call("VEL:120")
+    mock_serial.send_cmd.assert_any_call("START")
+
+    # 4. Auto travel speed limit check (> 4.0 mm/s rejected)
+    with patch("PySide6.QtWidgets.QMessageBox.warning") as mock_warn_auto:
+        panel.travel_speed.setText("5.0")
+        assert panel._get_travel_rpm() is None
+        mock_warn_auto.assert_called_once()
+
+    # Valid auto travel speed (4.0 mm/s = 120 RPM)
+    panel.travel_speed.setText("4.0")
+    assert panel._get_travel_rpm() == 120
+
+

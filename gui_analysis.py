@@ -22,27 +22,30 @@ from PySide6.QtGui import QDoubleValidator
 
 from constants import PRIMARY_COLOR, ACCENT_COLOR
 
+from logging_config import get_logger
+logger = get_logger(__name__)
+
 try:
     from execution.material_analysis import MaterialAnalysisEngine, AnalysisResult
-except ImportError:
+except Exception as e:
+    logger.exception("Failed to import MaterialAnalysisEngine: %s", e)
     MaterialAnalysisEngine = None
     AnalysisResult = None
 
 try:
     from execution.creep_analysis import CreepAnalysisEngine, CreepAnalysisResult
-except ImportError:
+except Exception as e:
+    logger.exception("Failed to import CreepAnalysisEngine: %s", e)
     CreepAnalysisEngine = None
     CreepAnalysisResult = None
 
 try:
     from execution.pdf_reporter import PDFReporter
-except ImportError:
+except Exception as e:
+    logger.exception("Failed to import PDFReporter: %s", e)
     PDFReporter = None
 
 import pyqtgraph.exporters
-
-from logging_config import get_logger
-logger = get_logger(__name__)
 
 from gui_panels import setup_plot_style
 

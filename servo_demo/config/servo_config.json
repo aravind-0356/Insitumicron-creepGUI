@@ -1,0 +1,30 @@
+{
+  "_comment": "ELD2-RS7020B servo drive configuration. Verify cmd_units_per_rev against drive parameter Pr0.00 before first run.",
+  "drive": {
+    "model": "ELD2-RS7020B",
+    "cmd_units_per_rev": 10000,
+    "encoder_counts_per_rev": 10000,
+    "max_rpm": 3000,
+    "min_rpm": -3000,
+    "direction": 1,
+    "angle_offset_deg": 0.0,
+    "modbus_slave_id": 3,
+    "modbus_baud": 115200
+  },
+  "motion": {
+    "default_velocity_rpm": 500,
+    "default_acc": 200,
+    "default_dec": 200,
+    "motion_timeout_s": 30.0,
+    "settling_tolerance_deg": 0.5,
+    "settling_time_s": 0.3
+  },
+  "serial": {
+    "baud": 115200,
+    "timeout": 0.05
+  },
+  "plot": {
+    "history_s": 30,
+    "update_hz": 20
+  }
+}
